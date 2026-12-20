@@ -1,0 +1,89 @@
+# WorkBuddy 每日积分 Auto
+
+一条命令跑完 WorkBuddy「Buddy 加油站 + 派猫猫旅行 + 成长中心」的全部每日动作：自动签到、旅行先领后派、接受成长任务并领奖、连签档位兑换、用完免费抽奖，最后输出积分与连签汇总。
+
+零参数、可重复执行、所有写操作先查后写，适合挂成每日定时任务，也适合直接对 AI 助手说「把今天的积分全领了」。
+
+## 功能
+
+- **授权**：本机登录态 → 网页会话 → 长效令牌，自动降级，不打印任何凭据
+- **每日签到**：先读状态，已签到则跳过（幂等）
+- **派猫猫旅行**：已到达的奖励先领取，再派下一趟；每日次数用尽时绝不派遣
+- **成长中心**：接受未接受任务 → 领取达标奖励 → 兑换可领连签档位 → 用完免费抽奖，四步独立容错
+- **汇总**：积分余额、今日得分、连签天数、补登卡、能量、本周/本月进度、活动剩余、成长等级、下一档缺口、旅行状态
+
+## 安装
+
+将本目录复制到 WorkBuddy 的用户级 skills 目录：
+
+```bash
+# macOS / Linux
+cp -R workbuddy-daily-rewards-auto ~/.workbuddy/skills/
+
+# Windows（PowerShell）
+Copy-Item -Recurse workbuddy-daily-rewards-auto "$env:USERPROFILE\.workbuddy\skills\"
+```
+
+## 使用
+
+```bash
+python3 ~/.workbuddy/skills/workbuddy-daily-rewards-auto/scripts/daily_rewards.py
+```
+
+零参数即完整流程：授权 → 签到 → 旅行（先领后派）→ 成长中心 → 汇总。
+
+### 参数
+
+| 参数 | 说明 |
+|---|---|
+| `--dry-run` | 只读预览，不发任何写请求 |
+| `--json` | 输出机器可读 JSON |
+| `--skip-travel` | 跳过派猫猫旅行步骤 |
+| `--skip-growth` | 跳过成长中心步骤 |
+| `--no-lottery` | 跳过抽奖（其余写操作照常） |
+
+### 退出码
+
+| 退出码 | 含义 |
+|---|---|
+| `0` | 正常完成 |
+| `1` | 有步骤报错（汇总照常输出） |
+| `2` | 授权失败 |
+
+## 定时任务
+
+把 `templates/daily-automation-prompt.md` 里的提示词配置成 WorkBuddy 每日定时任务（日程按个人习惯，如每天 09:00），即可每天自动领取并播报结果。
+
+## 目录结构
+
+```
+workbuddy-daily-rewards-auto/
+├── SKILL.md                      # 技能说明（WorkBuddy Skill 入口）
+├── _skillhub_meta.json           # 技能元数据
+├── scripts/
+│   ├── daily_rewards.py          # 主流程：签到 / 旅行 / 成长中心 / 汇总
+│   ├── wb_engine.py              # 内置引擎：授权、接口调用、签到与旅行逻辑
+│   ├── web_auth.py               # 网页会话授权通道
+│   └── rt_auth.py                # 长效令牌续期通道
+├── references/
+│   ├── api-endpoints.md          # 接口路径、字段与幂等要点
+│   ├── troubleshooting.md        # 授权与报错排查
+│   └── attribution.md            # 内置引擎来源与许可
+└── templates/
+    └── daily-automation-prompt.md # 每日定时任务提示词模板
+```
+
+## 安全边界
+
+- 只读取本机 WorkBuddy 登录态，不写入、不上传，任何输出都不打印 accessToken、Cookie 或 refresh token
+- 所有网络请求仅发往 WorkBuddy 官方域名
+- 写请求仅限签到、旅行领取/派遣、成长任务接受/领取、连签兑换、免费抽奖六类接口，且均先查后写
+- `--dry-run` 模式下全部步骤只读，不发任何写请求
+
+## 致谢与许可
+
+内置引擎（`wb_engine.py`、`web_auth.py`、`rt_auth.py`）改编自开源技能 **totorosir-workbuddy-score**（作者 totorosir，MIT-0 许可），详见 [references/attribution.md](references/attribution.md)。
+
+本项目以 [MIT-0](LICENSE) 许可分发。
+
+> 免责声明：本项目为非官方社区工具，与 WorkBuddy 官方无关。接口可能随客户端版本变化而失效，使用前请自行评估风险并遵守相关服务条款。
