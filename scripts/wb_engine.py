@@ -3,7 +3,7 @@
 """WorkBuddy积分助手 - 只读数据抓取 + 自动签到脚本（纯标准库）。
 
 读取本机已登录 WorkBuddy 的登录态，接口直查 Buddy 加油站状态并输出每日播报。
-覆盖：积分余额、连续登录天数、当月活跃地图（每日完成一次对话才能被记录登录 1 天）、
+覆盖：签到活动累计积分、连续登录天数、当月活跃地图（每日完成一次对话才能被记录登录 1 天）、
 本周进度、本期活动信息与是否可领取，解析连续奖励 / 每日可得积分、
 活动期全勤预估等衍生洞察，并基于与官方页面一致的连续奖励分档（7 / 14 / 28 节点），
 对今日未记录登录主动催办提醒；额外展示成长计划任务 / 进度 / 当前 Buddy（只读 GET 接口，无需 Turing Shield 设备指纹）。
@@ -2492,6 +2492,8 @@ def build_report(data, growth=None, travel=None):
         week_remaining = max(0, week_total - week_done)
 
     report = {
+        # total_credits 是签到活动累计发放积分口径（只随每日签到递增），
+        # 不是可消费余额，也不包含旅行/成长中心/连签兑换/抽奖所得。
         "total_credits": data.get("total_credits"),
         "streak_days": streak_days,
         "today_checked_in": data.get("today_checked_in"),
@@ -2535,7 +2537,7 @@ def render_human(report, with_header=True):
     lines = []
     if with_header:
         lines.append("== WorkBuddy积分助手 · 每日播报 ==")
-    lines.append("积分余额（总积分）：%s" % report["total_credits"])
+    lines.append("签到活动累计积分：%s" % report["total_credits"])
 
     today_in = report["today_checked_in"]
     daily = report.get("daily_credit")
@@ -2851,7 +2853,7 @@ def render_html(report, checkin_result=None):
   <h1>WorkBuddy 积分助手 · 桌面播报</h1>
   <div class="sub">更新时间：%s（北京时间）</div>
   <div class="stats">
-    <div class="stat"><div class="v">%s</div><div class="k">积分余额</div></div>
+    <div class="stat"><div class="v">%s</div><div class="k">签到活动累计积分</div></div>
     <div class="stat"><div class="v">%s</div><div class="k">连续登录(天)</div></div>
     <div class="stat"><div class="v %s">%s</div><div class="k">今日记录</div></div>
   </div>
@@ -2904,7 +2906,7 @@ def build_toast_content(report, checkin_result=None):
             parts.append("今日已签到")
         else:
             parts.append("签到失败")
-    parts.append("积分 %s" % report.get("total_credits"))
+    parts.append("签到活动累计积分 %s" % report.get("total_credits"))
     parts.append("连续 %s 天" % report.get("streak_days"))
     parts.append("今日%s" % ("已记录" if report.get("today_checked_in") else "未记录"))
     act = report.get("activity") or {}

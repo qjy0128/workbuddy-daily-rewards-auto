@@ -7,7 +7,7 @@
   2. 每日签到   POST /v2/billing/meter/daily-checkin（接口幂等，已签则跳过）
   3. 派猫猫旅行 先领后派：已到达先领积分，再派下一趟；达每日上限则跳过派遣
   4. 成长中心   接受未接受任务 → 领取已完成奖励 → 兑换连签奖励 → 用完免费抽奖
-  5. 汇总播报   积分、连签、本周/本月进度、能量、补登卡、抽奖机会、下一档缺口
+  5. 汇总播报   签到活动累计积分、今日得分、连签、本周/本月进度、能量、补登卡、抽奖机会、下一档缺口
 
 安全边界：
   - 只读本机登录态，绝不打印 / 外传 accessToken；
@@ -426,7 +426,7 @@ def render_text(r):
     L.append("   结果：%s — %s" % (c.get("action"), c.get("message")))
     b, af = c.get("before") or {}, c.get("after") or {}
     if b.get("total_credits") is not None or af.get("total_credits") is not None:
-        L.append("   积分：%s → %s" % (b.get("total_credits"), af.get("total_credits")))
+        L.append("   签到活动累计积分：%s → %s" % (b.get("total_credits"), af.get("total_credits")))
 
     t = r.get("travel") or {}
     L.append("")
@@ -491,7 +491,9 @@ def render_text(r):
     L.append("")
     L.append("4) 汇总")
     if s:
-        L.append("   积分余额：%s（今日 %s）" % (s.get("total_credits"), s.get("today_credit")))
+        # total_credits 来自签到活动状态接口，是签到活动累计发放的积分口径，
+        # 只随每日签到递增，不含旅行/成长中心/连签兑换/抽奖所得，也不是可消费余额。
+        L.append("   签到活动累计积分：%s（今日 %s）" % (s.get("total_credits"), s.get("today_credit")))
         L.append("   连签：%s 天；补登卡 %s 张；能量 %s" % (
             s.get("streak_days_official"), s.get("makeup_cards"), s.get("energy")))
         nxt = s.get("next_tier")

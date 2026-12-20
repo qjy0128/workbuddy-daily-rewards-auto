@@ -2,8 +2,8 @@
 name: workbuddy-daily-rewards-auto
 display_name: WorkBuddy 每日积分 Auto
 display_name_en: WorkBuddy Daily Rewards Auto
-description: "零参数一条命令跑完 WorkBuddy 每日积分：自动签到、派猫猫旅行先领后派、成长中心接受任务与领取奖励、连签奖励兑换、免费抽奖，最后输出积分余额与连签缺口。适合挂定时任务每天自动领取，也适合用户说「把今天的积分全领了」。"
-description_zh: "WorkBuddy 每日积分全自动版：一条命令完成签到、派猫猫旅行（先领后派）、成长任务接受与领奖、连签兑换、免费抽奖，输出积分与连签汇总。零参数、可重复执行、先查后写，适合每日定时自动运行。"
+description: "零参数一条命令跑完 WorkBuddy 每日积分：自动签到、派猫猫旅行先领后派、成长中心接受任务与领取奖励、连签奖励兑换、免费抽奖，最后输出签到活动累计积分与连签缺口。适合挂定时任务每天自动领取，也适合用户说「把今天的积分全领了」。"
+description_zh: "WorkBuddy 每日积分全自动版：一条命令完成签到、派猫猫旅行（先领后派）、成长任务接受与领奖、连签兑换、免费抽奖，输出签到活动累计积分与连签汇总。零参数、可重复执行、先查后写，适合每日定时自动运行。"
 description_en: "Zero-config, one-command WorkBuddy daily rewards run: idempotent check-in, buddy travel claim-then-depart, growth task acceptance and reward claiming, streak redemption and free draws, then a credit and streak summary. Built for scheduled daily runs; every write is guarded by a prior read."
 examples_zh:
   - "把今天 WorkBuddy 的积分全领了"
@@ -13,7 +13,7 @@ examples_en:
   - "Claim all of today's WorkBuddy credits"
   - "Run the daily check-in and buddy travel now"
   - "Schedule a daily automatic rewards run"
-version: 1.0.0
+version: 1.0.1
 author: "豪哥"
 category: automation
 license: MIT-0
@@ -51,13 +51,15 @@ python3 <skill-dir>/scripts/daily_rewards.py
 2. **签到**：先读状态，已签跳过；否则调用幂等签到接口。
 3. **旅行**：`arrived` 先领积分，再判断是否可派遣；`daily_limit_reached` 为真绝不派遣。
 4. **成长中心**：接受未接受任务 → 领取达标奖励 → 兑换可领连签档位 → 用完免费抽奖，四步独立容错。
-5. **汇总**：积分、今日得分、连签天数、补登卡、能量、本周/本月进度、活动剩余、成长等级、下一档缺口、旅行状态。
+5. **汇总**：签到活动累计积分、今日得分、连签天数、补登卡、能量、本周/本月进度、活动剩余、成长等级、下一档缺口、旅行状态。
 
 可重复执行：所有写操作先查后写，已达上限 / 已领取 / 无资格时不发请求，不会重复消耗额度。
 
 ## 汇报要点
 
-向用户汇报时给出：签到结果、旅行日志（领了多少 / 派到哪 / 为什么跳过）、成长中心动作与增量、积分余额、连签天数与下一档还差几天。
+向用户汇报时给出：签到结果、旅行日志（领了多少 / 派到哪 / 为什么跳过）、成长中心动作与增量、签到活动累计积分、连签天数与下一档还差几天。
+
+注意口径：`total_credits` 是签到活动累计发放积分（只随每日签到递增），**不是可消费余额**，也不包含旅行、成长中心、连签兑换、抽奖所得，汇报时不要写成「积分余额」。
 
 缺失字段说「无数据」，不推测、不虚构。连续奖励 14 天档为推断值，保留「待校准」标注。
 

@@ -20,7 +20,7 @@ WorkBuddy签到助手 · 长效令牌通道（v3.1.7 新增，通道 C）
 
 日常使用：
   python rt_auth.py                      # 签到 + 派猫猫闭环（与通道 A 行为一致）
-  python rt_auth.py --check              # 只查信息：签到状态/连签天数/积分余额/旅行状态
+  python rt_auth.py --check              # 只查信息：签到状态/连签天数/签到活动累计积分/旅行状态
   python rt_auth.py --no-travel          # 只签到，跳过派猫猫
   python rt_auth.py --forget             # 清除本机保存的令牌（置空覆盖，不删文件）
 
@@ -244,7 +244,7 @@ def run_rt(check_only=False, do_checkin=True, travel_mode="auto",
            location_id=None):
     """主流程：长效令牌 → 换新接口令牌 →（可选）签到 →（可选）派猫猫。"""
     result = {"status": "unknown", "action": None, "points": None,
-              "balance": None, "msg": "", "detail": {"channel": "rt"}}
+              "total_credits": None, "msg": "", "detail": {"channel": "rt"}}
 
     rt = read_rt()
     if not rt:
@@ -284,7 +284,7 @@ def run_rt(check_only=False, do_checkin=True, travel_mode="auto",
         result["status"] = ck.get("status", result["status"])
         result["action"] = ck.get("action")
         result["points"] = ck.get("points")
-        result["balance"] = ck.get("balance")
+        result["total_credits"] = ck.get("total_credits")
         result["msg"] = ck.get("msg", "")
         result["detail"].update(ck.get("detail", {}))
 

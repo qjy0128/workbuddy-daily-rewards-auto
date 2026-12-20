@@ -584,8 +584,8 @@ def notify_result(res, suppress=False):
             streak = detail.get("streak_days")
             if streak:
                 content += "> **连续天数**：第 %s 天\n\n" % streak
-            if res.get("balance") is not None:
-                content += "> **当前积分余额**：%s\n\n" % res["balance"]
+            if res.get("total_credits") is not None:
+                content += "> **签到活动累计积分**：%s\n\n" % res["total_credits"]
             content += "> **说明**：系统定时任务 / 技能已正常执行，无需处理。\n"
 
     if not title:
@@ -656,7 +656,7 @@ def checkin(travel_on=True, location=None, domain=None,
             travel_domain=None, notify=True, check_only=False):
     """网页授权通道主流程：状态查询 →（幂等）领取 → 派猫猫旅行 → 推送。"""
     res = {"version": VERSION, "status": "unknown", "action": None,
-           "points": None, "balance": None, "msg": "", "detail": {}}
+           "points": None, "total_credits": None, "msg": "", "detail": {}}
     cred = read_cred()
     res["cred"] = cred
     if not cred:
@@ -677,27 +677,30 @@ def checkin(travel_on=True, location=None, domain=None,
     res["detail"]["streak_days"] = data.get("streak_days")
 
     if check_only:
+        total_credits = data.get("total_credits")
         res.update(status="ok", action="check",
-                   msg="凭据有效。连续签到 %s 天，今日已签: %s，余额: %s" % (
+                   msg="凭据有效。连续签到 %s 天，今日已签: %s，签到活动累计积分: %s" % (
                        data.get("streak_days", "?"),
                        "是" if data.get("today_checked_in") else "否",
-                       data.get("total_credits") or data.get("balance") or "?"))
-        res["balance"] = data.get("total_credits") or data.get("balance")
+                       total_credits if total_credits is not None else "?"))
+        res["total_credits"] = total_credits
         return res
 
     # ---- 领取（幂等）----
     if data.get("today_checked_in"):
         res.update(status="ok", action="skip_already_signed",
                    msg="今日已签到，安全跳过（+0）。")
-        res["balance"] = data.get("total_credits") or data.get("balance")
+        res["total_credits"] = data.get("total_credits")
     else:
         st2, body2 = post(CHECKIN_PATH, cred, {}, used)
         code = (body2 or {}).get("code")
         if st2 == 200 and code == 0:
             res.update(status="ok", action="clicked", msg="签到成功，+100 积分。")
             res["points"] = 100
-            res["balance"] = ((body2 or {}).get("credit")
-                              or data.get("total_credits"))
+            # 重新读取签到状态，取签到后的签到活动累计积分（不能用单次 credit 充当累计值）
+            _, body3, _ = query_status(cred, domains)
+            data3 = (body3 or {}).get("data") or {}
+            res["total_credits"] = data3.get("total_credits", data.get("total_credits"))
         elif code == 10001 or "已签到" in str((body2 or {}).get("msg", "")):
             res.update(status="ok", action="skip_already_signed",
                        msg="今日已签到，安全跳过。")
@@ -797,7 +800,7 @@ def setup(kind, payload):
                             "bearer": bool(parts.get("authorization"))},
             "plan": {"streak_days": data.get("streak_days"),
                      "today_checked_in": data.get("today_checked_in"),
-                     "balance": data.get("total_credits") or data.get("balance")},
+                     "total_credits": data.get("total_credits")},
             "cred_file": CRED_FILE,
             "note": note,
         }, ensure_ascii=False, indent=2))

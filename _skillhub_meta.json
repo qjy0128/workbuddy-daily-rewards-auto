@@ -2,7 +2,7 @@
   "name": "WorkBuddy 每日积分 Auto",
   "installedAt": 1794155580287,
   "source": "marketplace",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "skillId": "skill_2114719626615332864",
   "pay_mode": 0,
   "examples_zh": [
@@ -15,7 +15,7 @@
     "Run the daily check-in and buddy travel now",
     "Schedule a daily automatic rewards run"
   ],
-  "description_zh": "WorkBuddy 每日积分全自动版：一条命令完成签到、派猫猫旅行（先领后派）、成长任务接受与领奖、连签兑换、免费抽奖，输出积分与连签汇总。零参数、可重复执行、先查后写，适合每日定时自动运行。",
+  "description_zh": "WorkBuddy 每日积分全自动版：一条命令完成签到、派猫猫旅行（先领后派）、成长任务接受与领奖、连签兑换、免费抽奖，输出签到活动累计积分与连签汇总。零参数、可重复执行、先查后写，适合每日定时自动运行。",
   "description_en": "Zero-config, one-command WorkBuddy daily rewards run: idempotent check-in, buddy travel claim-then-depart, growth task acceptance and reward claiming, streak redemption and free draws, then a credit and streak summary. Built for scheduled daily runs; every write is guarded by a prior read.",
   "iconSource": "letter:auto"
 }
