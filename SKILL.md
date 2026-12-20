@@ -13,7 +13,7 @@ examples_en:
   - "Claim all of today's WorkBuddy credits"
   - "Run the daily check-in and buddy travel now"
   - "Schedule a daily automatic rewards run"
-version: 1.0.2
+version: 1.0.3
 author: "豪哥"
 category: automation
 license: MIT-0
@@ -44,6 +44,16 @@ python3 <skill-dir>/scripts/daily_rewards.py
 - 零参数即完整流程：授权 → 签到 → 旅行（先领后派）→ 成长中心 → 汇总。
 - 仅当用户明确说「只看不领」时，才加 `--dry-run`。
 - 退出码：`0` 正常；`1` 有步骤报错（汇总照常输出）；`2` 授权失败。
+
+需要按通道调度（A 本机登录态 / B 网页会话 / C 长效令牌）时，使用 `scripts/auto_checkin.py`：
+
+```bash
+python3 <skill-dir>/scripts/auto_checkin.py --probe   # 只读探测三通道就绪情况
+python3 <skill-dir>/scripts/auto_checkin.py --check   # 按 A→B→C 选路只查询
+```
+
+- 默认自动降级，锁定首个只读校验通过的通道；写入阶段失败不会换通道重放。
+- 通道 C（refresh token 自动续期）默认不启用；需显式 `--enable-rt` / `--setup-rt-file` 一次性配置，令牌仅存本机 `~/.workbuddy/checkin-rt.json`（0600），`--disable-rt` 可清除。是否启用由用户自行权衡，不要擅自替用户开启。
 
 ## 流程与安全
 

@@ -8,13 +8,16 @@
 |---|---|---|---|
 | A 本机登录态 | 客户端登录态文件（含 `workbuddy-desktop.info` 等） | Windows / 已登录桌面端 | 零配置；accessToken 可能为 AES-256-GCM 信封，引擎会自动识别解密 |
 | B 网页会话 | 一次性网页授权写入的凭据 | macOS / Linux 无法本地解密时 | 需先完成一次网页授权 |
-| C 长效令牌 | 保存的 refresh token | 客户端未开启 | 引擎自动续期，不打印令牌 |
+| C 长效令牌 | 保存的 refresh token（`~/.workbuddy/checkin-rt.json`） | 客户端未开启 | 自动续期并回写轮换令牌；**默认不启用**，需显式 `auto_checkin.py --enable-rt` / `--setup-rt-file` 配置，不输出令牌明文 |
+
+`scripts/auto_checkin.py` 统一调度三条通道：按 A → B → C 顺序只读校验，锁定首个可用通道执行签到与旅行；校验阶段的失败会降级到下一通道，锁定后的写操作失败不会换通道重放。
 
 ## 常见现象与处理
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 退出码 2，`无法取得任何可用凭据（通道 A/B/C 均不可用）` | 本机未登录，或登录态文件不可读 | 打开 WorkBuddy 客户端登录后再执行；仍失败则走网页授权 |
+| 退出码 2，`三条授权通道均不可用` | 本机未登录，或登录态文件不可读，B/C 也未配置 | 打开 WorkBuddy 客户端登录后再执行；仍失败则走网页授权，或按需启用通道 C |
+| `auto_checkin.py --probe` 显示 C 未就绪 | 通道 C 默认不启用 | 需要时运行 `--enable-rt`（从本机登录态导出）或 `--setup-rt-file` 录入，不启用不影响 A/B |
 | `查询 Buddy 加油站状态失败：HTTP 401` | accessToken 过期 | 客户端重新登录触发刷新；或使用长效令牌通道 |
 | `HTTP 403` / `code != 0` 且 `msg` 提示无权限 | 活动未开始、账号无资格、或接口临时收紧 | 引导用户到活动页确认；不要重试刷接口 |
 | `POST ... 失败：HTTP 429` | 请求过频 | 隔 1-2 分钟再执行；不要循环重试 |
@@ -36,6 +39,10 @@
 ```bash
 # 只读自测：不发写请求，确认授权与各接口可读
 python3 scripts/daily_rewards.py --dry-run
+
+# 三通道探测 / 通道级只读校验（不联网写请求）
+python3 scripts/auto_checkin.py --probe
+python3 scripts/auto_checkin.py --check
 
 # 结构自测：确认 JSON 字段完整
 python3 scripts/daily_rewards.py --dry-run --json | python3 -m json.tool
