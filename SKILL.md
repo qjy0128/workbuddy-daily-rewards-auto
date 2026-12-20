@@ -13,7 +13,7 @@ examples_en:
   - "Claim all of today's WorkBuddy credits"
   - "Run the daily check-in and buddy travel now"
   - "Schedule a daily automatic rewards run"
-version: 1.0.1
+version: 1.0.2
 author: "豪哥"
 category: automation
 license: MIT-0

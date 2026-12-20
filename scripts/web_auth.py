@@ -114,6 +114,11 @@ def _mask(val):
     return "****"
 
 
+def mask_token(val):
+    """脱敏展示令牌（保留首尾少量字符），供其他通道复用，绝不输出明文。"""
+    return _mask(val)
+
+
 def describe(cred):
     """按模式脱敏展示凭据，绝不输出明文。"""
     if not cred:

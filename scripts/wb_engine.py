@@ -2061,7 +2061,8 @@ def decrypt_access_token_field(raw_value):
 
 
 
-def find_login_state():
+def login_state_candidates():
+    """返回按优先级排列的现有登录态文件路径列表（只读探测，不打开文件）。"""
     candidates = []
     for env_key in ("LOCALAPPDATA", "APPDATA"):
         base = os.environ.get(env_key)
@@ -2074,12 +2075,18 @@ def find_login_state():
     candidates.append(os.path.join(home, ".config", "CodeBuddyExtension",
                                    "Data", "Public", "auth"))
     candidates.append(os.path.join(home, USER_AUTH_DIR))
+    found = []
     for d in candidates:
         for name in AUTH_FILENAMES:
             p = os.path.join(d, name)
             if os.path.isfile(p):
-                return p
-    return None
+                found.append(p)
+    return found
+
+
+def find_login_state():
+    paths = login_state_candidates()
+    return paths[0] if paths else None
 
 
 def load_credentials(path):

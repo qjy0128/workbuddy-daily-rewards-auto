@@ -44,11 +44,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-# 复用通道 A 已有实现：签到 / 旅行 / 推送 / 日志（同目录普通导入）
+# 复用通道 B（web_auth）的请求 / 签到 / 旅行基础能力，
+# 以及通道 A 引擎（wb_engine）的登录态定位与字段解密能力
 try:
-    import workbuddy_checkin as _wc
+    import web_auth as _wa
 except Exception:
-    _wc = None
+    _wa = None
+try:
+    import wb_engine as _eng
+except Exception:
+    _eng = None
 
 HOME = os.path.expanduser("~")
 WORKBUDDY_DIR = os.path.join(HOME, ".workbuddy")
@@ -58,9 +63,7 @@ RT_FILE = os.path.join(WORKBUDDY_DIR, "checkin-rt.json")
 PLUGIN_API = "https://copilot.tencent.com"
 REFRESH_PATH = "/v2/plugin/auth/token/refresh"
 
-# 签到接口基址（与通道 A 相同；已实测同样接受本通道换得的接口令牌）
-BILLING_BASE = "https://www.codebuddy.cn/v2"
-
+# 签到接口走官方域（与通道 B 一致，由 web_auth.probe_domains 自动探测可用域）
 HTTP_TIMEOUT = 15
 
 
@@ -128,7 +131,7 @@ def rt_info():
         "configured": True,
         "source": obj.get("source"),
         "saved_at": obj.get("saved_at"),
-        "token_masked": _wc.mask_token(rt) if _wc else (rt[:8] + "..."),
+        "token_masked": _wa.mask_token(rt) if _wa else "***",
     }
 
 
@@ -149,12 +152,10 @@ def _load_local_rt():
     本函数取的是 auth.refreshToken 字段（两者都是信封时复用同一解密能力）。
     返回 (明文长效令牌, 登录态路径)；全部失败抛 RuntimeError。
     """
-    if _wc is None:
-        raise RuntimeError("通道 A 脚本缺失")
+    if _eng is None:
+        raise RuntimeError("通道 A 引擎（wb_engine.py）缺失")
     errors = []
-    for p in _wc._auth_candidates():
-        if not os.path.isfile(p):
-            continue
+    for p in _eng.login_state_candidates():
         try:
             with open(p, "r", encoding="utf-8") as f:
                 auth = json.load(f).get("auth", {})
@@ -162,9 +163,11 @@ def _load_local_rt():
             if raw is None:
                 errors.append((p, "缺少 refreshToken 字段"))
                 continue
-            return _wc.decrypt_access_token_field(raw), p
+            return _eng.decrypt_access_token_field(raw), p
         except Exception as e:
             errors.append((p, str(e)[:160]))
+    if not errors:
+        raise RuntimeError("未找到本机登录态文件，请先登录 WorkBuddy 客户端")
     raise RuntimeError(
         "所有候选登录态均无法读取长效令牌（共 %d 个）：\n" % len(errors)
         + "\n".join("  - %s: %s" % (pp, ee) for pp, ee in errors))
@@ -190,7 +193,7 @@ def export_rt(save=False):
         print(json.dumps({
             "status": "ok",
             "action": "rt_saved",
-            "token_masked": _wc.mask_token(token),
+            "token_masked": _wa.mask_token(token) if _wa else "***",
             "file": RT_FILE,
             "note": "长效令牌已保存到本机，之后运行 auto_checkin.py 即可自动签到。",
         }, ensure_ascii=False, indent=2))
@@ -211,7 +214,7 @@ def setup_rt(value):
     print(json.dumps({
         "status": "ok",
         "action": "rt_saved",
-        "token_masked": _wc.mask_token(value) if _wc else "***",
+        "token_masked": _wa.mask_token(value) if _wa else "***",
         "file": RT_FILE,
     }, ensure_ascii=False, indent=2))
     return 0
@@ -238,6 +241,125 @@ def refresh_token(rt):
             return {"code": -1, "msg": "HTTP %s" % e.code}
     except Exception as e:
         return {"code": -1, "msg": str(e)[:200]}
+
+
+# ----------------------------------------------------------------------------
+# 通道 C 辅助：用长效令牌换得的接口令牌（Bearer）复用通道 B 的接口逻辑
+# ----------------------------------------------------------------------------
+def _bearer_cred(token):
+    """把接口令牌包装成 web_auth 请求头助手认识的 bearer 凭据。"""
+    return {"mode": "bearer", "value": token,
+            "user_agent": getattr(_wa, "DEFAULT_UA", None)}
+
+
+def _do_checkin(token, check_only=False):
+    """签到（先查后写，幂等）；返回与通道 B 结构一致的结果 dict。"""
+    res = {"version": VERSION, "status": "unknown", "action": None,
+           "points": None, "total_credits": None, "msg": "",
+           "detail": {"channel": "rt"}}
+    if _wa is None:
+        res.update(status="error", msg="web_auth.py 缺失，无法执行签到。")
+        return res
+    cred = _bearer_cred(token)
+    domains = _wa.probe_domains(cred)
+    st, body, used = _wa.query_status(cred, domains)
+    data = (body or {}).get("data") or {}
+    res["detail"]["domain"] = used
+    res["detail"]["query"] = {"http": st, "data": data}
+    res["detail"]["streak_days"] = data.get("streak_days")
+    if st in (401, 403):
+        res.update(status="auth_failed", action="need_setup",
+                   msg="接口令牌无效或已过期（HTTP %d），长效令牌可能已失效。" % st)
+        return res
+    if st != 200 or (body or {}).get("code") != 0:
+        res.update(status="error", action="checkin_failed",
+                   msg="查询签到状态失败（HTTP %s）：%s" % (st, str(body)[:200]))
+        return res
+    res["total_credits"] = data.get("total_credits")
+    if check_only:
+        total = res["total_credits"]
+        res.update(status="ok", action="check",
+                   msg="凭据有效。连续签到 %s 天，今日已签: %s，签到活动累计积分: %s" % (
+                       data.get("streak_days", "?"),
+                       "是" if data.get("today_checked_in") else "否",
+                       total if total is not None else "?"))
+        return res
+    if data.get("today_checked_in"):
+        res.update(status="ok", action="skip_already_signed",
+                   msg="今日已签到，安全跳过（+0）。")
+        return res
+    st2, body2 = _wa.post(_wa.CHECKIN_PATH, cred, {}, used)
+    code = (body2 or {}).get("code")
+    if st2 == 200 and code == 0:
+        res.update(status="ok", action="clicked", msg="签到成功，+100 积分。")
+        res["points"] = 100
+        # 重新读取签到状态，取签到后的签到活动累计积分（不能用单次 credit 充当累计值）
+        _, body3, _ = _wa.query_status(cred, domains)
+        data3 = (body3 or {}).get("data") or {}
+        res["total_credits"] = data3.get("total_credits", data.get("total_credits"))
+    elif code == 10001 or "已签到" in str((body2 or {}).get("msg", "")):
+        res.update(status="ok", action="skip_already_signed",
+                   msg="今日已签到，安全跳过。")
+    else:
+        res.update(status="error", action="checkin_failed",
+                   msg="领取失败（HTTP %s）：%s" % (st2, str(body2)[:200]))
+    return res
+
+
+def _run_travel(token, auto=False, location_id=None):
+    """派猫猫旅行：先领后派。auto 为假时严格只读，不发任何写请求。"""
+    if _wa is None:
+        return {"available": False, "note": "web_auth.py 缺失，旅行流程不可用。"}
+    cred = _bearer_cred(token)
+    base = _wa.TRAVEL_DOMAIN_DEFAULT
+    st, body = _wa.get(_wa.TRAVEL_STATUS_PATH, cred, base)
+    if st in (401, 403):
+        return {"available": False, "note": "旅行接口身份被拒（HTTP %d）。" % st}
+    if st != 200 or (body or {}).get("code") != 0:
+        return {"available": False}
+    data = (body or {}).get("data") or {}
+    out = {"available": True, "base": base, "state": data.get("state"),
+           "location": (data.get("location") or {}).get("name")}
+    if not auto:
+        if data.get("state") == "arrived":
+            out["note"] = "已到达，待领取（只读模式未领取）。"
+        elif data.get("state") == "traveling":
+            out["note"] = "旅行中，送达后下次运行自动补领。"
+        return out
+    if data.get("state") == "arrived":
+        st2, b2 = _wa.post(_wa.TRAVEL_CLAIM_PATH, cred, {}, base)
+        out["claim"] = {"http": st2, "code": (b2 or {}).get("code")}
+        _, body = _wa.get(_wa.TRAVEL_STATUS_PATH, cred, base)
+        data = (body or {}).get("data") or {}
+        out["state"] = data.get("state")
+        out["location"] = (data.get("location") or {}).get("name")
+    if data.get("state") == "idle" and not data.get("daily_limit_reached"):
+        payload = {"location_id": location_id} if location_id is not None else {}
+        st3, b3 = _wa.post(_wa.TRAVEL_DEPART_PATH, cred, payload, base)
+        out["depart"] = {"http": st3, "code": (b3 or {}).get("code")}
+        _, body = _wa.get(_wa.TRAVEL_STATUS_PATH, cred, base)
+        data2 = (body or {}).get("data") or {}
+        out["state"] = data2.get("state", out.get("state"))
+        out["location"] = (data2.get("location") or {}).get("name", out.get("location"))
+    elif data.get("state") == "traveling":
+        out["note"] = "旅行中，暂不可派遣；到达后下次运行自动补领。"
+    elif data.get("state") == "idle" and data.get("daily_limit_reached"):
+        out["note"] = "今日派遣已达上限，跳过派遣（次日恢复）。"
+    return out
+
+
+def _append_travel_msg(msg, travel):
+    """把旅行动作摘要追加到结果 msg。"""
+    extra = []
+    if travel.get("claim"):
+        extra.append("已领取旅行积分")
+    if travel.get("depart"):
+        extra.append("已派出 Buddy")
+    if travel.get("note"):
+        extra.append(travel["note"])
+    if not extra:
+        return msg
+    return (msg + " " + "；".join(extra)).strip()
 
 
 def run_rt(check_only=False, do_checkin=True, travel_mode="auto",
@@ -276,11 +398,11 @@ def run_rt(check_only=False, do_checkin=True, travel_mode="auto",
         except Exception:
             result["detail"]["rt_rewritten"] = False
     result["detail"]["rt_rotated"] = rotated
-    result["detail"]["token_masked"] = _wc.mask_token(at) if _wc else "***"
+    result["detail"]["token_masked"] = _wa.mask_token(at) if _wa else "***"
 
-    # ---- 签到（复用通道 A 实现；已实测本通道令牌被同一接口接受）----
+    # ---- 签到（复用通道 B 的接口逻辑；本通道接口令牌被同一接口接受）----
     if do_checkin:
-        ck = _wc._do_checkin(BILLING_BASE, at, check_only)
+        ck = _do_checkin(at, check_only)
         result["status"] = ck.get("status", result["status"])
         result["action"] = ck.get("action")
         result["points"] = ck.get("points")
@@ -288,13 +410,15 @@ def run_rt(check_only=False, do_checkin=True, travel_mode="auto",
         result["msg"] = ck.get("msg", "")
         result["detail"].update(ck.get("detail", {}))
 
-    # ---- 派猫猫旅行（复用通道 A 实现与既有判断逻辑）----
+    # ---- 派猫猫旅行（复用通道 B 的接口逻辑；先领后派，先查后写）----
     if travel_mode != "off":
-        travel = _wc._run_travel(at, auto=(travel_mode == "auto"),
-                                 location_id=location_id)
+        travel = _run_travel(at, auto=(travel_mode == "auto"),
+                             location_id=location_id)
         result["travel"] = travel
         if travel.get("available"):
-            result["msg"] = _wc._append_travel_msg(result.get("msg", ""), travel)
+            result["msg"] = _append_travel_msg(result.get("msg", ""), travel)
+        elif travel.get("note"):
+            result["msg"] = (result.get("msg", "") + " " + travel["note"]).strip()
         if not do_checkin:
             result["status"] = "ok" if travel.get("available") else "error"
             result["action"] = "travel"
@@ -364,8 +488,8 @@ def main():
             return 1
         return setup_rt(val)
 
-    if _wc is None:
-        sys.stderr.write("通道 A 脚本缺失，本通道无法运行。\n")
+    if _wa is None:
+        sys.stderr.write("通道 B 基础脚本（web_auth.py）缺失，本通道无法运行。\n")
         return 1
 
     check_only = ("--check-only" in argv or "--check" in argv
@@ -378,12 +502,12 @@ def main():
     if "--push-channels" in argv:
         try:
             idx = argv.index("--push-channels")
-            _wc._PUSH_CHANNELS = [c.strip() for c in
+            _wa._PUSH_CHANNELS = [c.strip() for c in
                                   argv[idx + 1].split(",") if c.strip()]
         except (IndexError, ValueError):
             sys.stderr.write("[push] --push-channels 后需跟逗号分隔的渠道名\n")
     if "--confirm-paid" in argv:
-        _wc._PUSH_CONFIRM_PAID = True
+        _wa._PUSH_CONFIRM_PAID = True
 
     location_id = None
     if "--location" in argv:
@@ -417,25 +541,17 @@ def main():
         _need_setup_json()
         return 1
 
-    if not no_notify and res.get("status") != "ok":
-        try:
-            _wc._push_failure(res)
-        except Exception:
-            pass
-    if not no_notify and res.get("status") == "ok":
-        try:
-            _wc._push_success(res)
-        except Exception:
-            pass
     if not no_notify:
+        # 复用通道 B 的推送 + 桌面通知（未配置推送模块时静默降级）
+        res.setdefault("cred", {"mode": "bearer", "value": "长效令牌"})
         try:
-            _wc.notify_system(res)
+            _wa.notify_result(res)
         except Exception:
             pass
 
     print(json.dumps(res, ensure_ascii=False, indent=2))
     try:
-        _wc.write_log(res)
+        _wa.write_log(res)
     except Exception:
         pass
     return 0 if res.get("status") == "ok" else 1
